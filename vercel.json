@@ -1,0 +1,9 @@
+{
+  "regions": ["sin1"],
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": { "api/live.js": { "maxDuration": 300 } },
+  "rewrites": [
+    { "source": "/(display|red|blue|admin|demo)", "destination": "/index.html" }
+  ]
+}
