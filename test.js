@@ -3,6 +3,35 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { tick, init } from "./public/engine.js";
 import { setTimeout as sleep } from "node:timers/promises";
+for (let game = 0; game < 10; game++) {
+  const s = init(),
+    people = [
+      { id: "a", name: "ต๋อง", team: 0 },
+      { id: "b", name: "ต๋อง", team: 1 },
+      { id: "c", name: "   ", team: 1 },
+    ];
+  tick(s, 1000, people, [{ action: "start", game, solo: true }]);
+  assert.deepEqual(s.counts, [1, 1]);
+  tick(
+    s,
+    4400,
+    people.map((p, i) => ({
+      ...p,
+      round: 1,
+      n: game === 1 ? 2 : i + 1,
+      seq: 1,
+    })),
+    [{ action: "end" }],
+  );
+  assert.equal(s.leaders.length, 2);
+  assert.notEqual(s.leaders[0].ticket, s.leaders[1].ticket);
+  if (game !== 1) assert.equal(s.leaders[0].team, 1);
+  assert.deepEqual(s.total, [0, 0]);
+  assert.equal(s.history.length, 1);
+}
+console.log(
+  "Solo games, duplicate names, blank rejection, prize and team isolation PASS",
+);
 delete process.env.DATABASE_URL;
 process.env.HOST_KEY = randomUUID();
 const { default: server } = await import("./api/live.js");

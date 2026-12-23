@@ -19,6 +19,9 @@ export const init = () => ({
   ms: 30000,
   left: 30000,
   history: [],
+  solo: false,
+  leaders: [],
+  ticket: 0,
   people: {},
   open: true,
   average: true,
@@ -33,7 +36,12 @@ export function tick(s, now, batch, commands) {
   const live = (p) => now - p.seen < 9000;
   const active = () => ["play", "paused", "count"].includes(s.phase);
   for (let { id, team, name } of batch) {
+    name = String(name || "")
+      .trim()
+      .slice(0, 18);
+    if (!/^[a-zA-Z0-9ก-๙][a-zA-Z0-9 ก-๙._-]*$/.test(name)) continue;
     let p = s.people[id];
+    if (p && !active() && p.team === team) p.name = name;
     if (
       !p &&
       s.open &&
@@ -57,6 +65,22 @@ export function tick(s, now, batch, commands) {
     for (let [id, p] of Object.entries(s.people))
       if (!live(p)) delete s.people[id];
   users = Object.values(s.people);
+  s.ticket ||= 0;
+  for (const p of users) p.ticket ||= ++s.ticket;
+  function rank() {
+    const sorted = users
+      .filter((p) => p.round === s.round && p.points > 0)
+      .sort((a, b) => b.points - a.points || a.tie - b.tie);
+    sorted.forEach((p, i) => (p.rank = i + 1));
+    s.leaders = sorted
+      .slice(0, 3)
+      .map((p) => ({
+        name: p.name,
+        team: p.team,
+        points: p.points,
+        ticket: p.ticket,
+      }));
+  }
   s.counts = teams.map(
     (t) => users.filter((p) => p.team === t && live(p)).length,
   );
@@ -69,6 +93,28 @@ export function tick(s, now, batch, commands) {
       .sort((a, b) => b.points - a.points)
       .slice(0, 5)
       .map((p) => [p.name, p.team, p.points]);
+    if (s.solo) {
+      rank();
+      const winner = s.leaders[0];
+      s.history.push([
+        "เดี่ยว • " + games[s.game][0],
+        "",
+        "",
+        "",
+        "",
+        winner
+          ? "ผู้ชนะ " +
+            winner.name +
+            " #" +
+            winner.ticket +
+            " • " +
+            winner.points +
+            " แต้ม"
+          : "ไม่มีผู้ได้คะแนน",
+      ]);
+      s.history = s.history.slice(-100);
+      return;
+    }
     s.total = s.total.map((n, i) => n + (w === 2 ? 75 : w === i ? 100 : 50));
     s.history.push([
       games[s.game][0],
@@ -121,11 +167,13 @@ export function tick(s, now, batch, commands) {
         (0.3 * delta[t] * 1000) / Math.max(100, now - s.last);
     }
     s.last = now;
+    if (s.solo) rank();
     if (
       !s.left ||
-      (s.game === 1
-        ? Math.abs(s.score[0] - s.score[1]) >= s.goal
-        : ![4, 5].includes(s.game) && Math.max(...s.score) >= s.goal)
+      (!s.solo &&
+        (s.game === 1
+          ? Math.abs(s.score[0] - s.score[1]) >= s.goal
+          : ![4, 5].includes(s.game) && Math.max(...s.score) >= s.goal))
     )
       finish();
   }
@@ -148,6 +196,8 @@ export function tick(s, now, batch, commands) {
       games[c.game]
     ) {
       s.game = c.game;
+      s.solo = c.solo === true;
+      s.leaders = [];
       s.ms = ([15, 30, 45, 60, 90].includes(c.seconds) ? c.seconds : 30) * 1000;
       s.left = s.ms;
       s.raw = [0, 0];
@@ -172,6 +222,8 @@ export function tick(s, now, batch, commands) {
         for (let p of users)
           Object.assign(p, {
             points: 0,
+            rank: 0,
+            tie: Math.random(),
             round: live(p) ? s.round : -1,
             seq: 0,
             at: s.start,

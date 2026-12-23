@@ -85,10 +85,10 @@ const server = http.createServer(async (req, res) => {
           w.player = {
             id: m.id,
             team: m.team,
-            name:
-              String(m.name || "ผู้เล่น")
-                .replace(/[^a-zA-Z0-9 ก-๙._-]/g, "")
-                .slice(0, 18) || "ผู้เล่น",
+            name: String(m.name || "")
+              .replace(/[^a-zA-Z0-9 ก-๙._-]/g, "")
+              .slice(0, 18)
+              .trim(),
           };
           if (Number.isSafeInteger(m.seq))
             w.tap = {
@@ -161,6 +161,7 @@ async function pump() {
   try {
     const s = await transact(batch, todo);
     const { people, history, ...view } = s;
+    view.rounds = history.length;
     if (s.phase === "play" || s.phase === "count") delay = 190;
     const common = JSON.stringify(view);
     for (const w of clients) {
@@ -175,6 +176,9 @@ async function pump() {
                 joined: !!p && p.team === w.player.team,
                 allowed: p?.round === s.round,
                 own: p?.points || 0,
+                ticket: p?.ticket,
+                myName: p?.name,
+                rank: p?.points > 0 ? p.rank : 0,
                 seq: p?.seq || 0,
               })
             : common,
@@ -229,10 +233,10 @@ sockets.on("connection", (w, req) => {
         w.player = {
           id: m.id,
           team: m.team,
-          name:
-            String(m.name || "ผู้เล่น")
-              .replace(/[^a-zA-Z0-9 ก-๙._-]/g, "")
-              .slice(0, 18) || "ผู้เล่น",
+          name: String(m.name || "")
+            .replace(/[^a-zA-Z0-9 ก-๙._-]/g, "")
+            .slice(0, 18)
+            .trim(),
         };
         schedule();
       } else if (

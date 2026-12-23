@@ -190,7 +190,7 @@ function control(r) {
  <div class="bar"><h2>ควบคุมการแข่งขัน</h2><div class="row" id="members"></div></div>
  <section id="control" class="panel">
  <div class="bar"><b id="current"></b><span id="live"></span></div>
- <div class="tools"><label>เวลา <select id="duration">${[15, 30, 45, 60, 90].map((n) => "<option " + (r.ms === n * 1000 ? "selected" : "") + ' value="' + n + '">' + n + " วิ</option>").join("")}</select></label>
+ <div class="tools"><label>รูปแบบ <select id="mode"><option value="teams">แข่ง 2 ทีม</option><option value="solo">แข่งเดี่ยวชิงรางวัล</option></select></label><label>เวลา <select id="duration">${[15, 30, 45, 60, 90].map((n) => "<option " + (r.ms === n * 1000 ? "selected" : "") + ' value="' + n + '">' + n + " วิ</option>").join("")}</select></label>
  <label><input type="checkbox" id="average" checked>เฉลี่ยต่อคน</label><label><input type="checkbox" id="fever" checked>ท้ายเกม ×2</label>
  <label>เป้าต่อคน <input id="goal" type="number" min="1" max="10000" placeholder="อัตโนมัติ" style="width:130px"></label></div>
  <div class="tools">${[
@@ -215,6 +215,18 @@ function control(r) {
    )
    .join("")}</div></section>
  <h2 id="choice" class="title"></h2><div class="grid">${grid}</div><section class="panel"><h2>คะแนนสะสม</h2><div id="record"></div><div class="tools"><button id="csv">ดาวน์โหลด CSV</button><button data-do="reset">ล้างทั้งงาน</button></div></section>`;
+  $("#mode").value = r.solo ? "solo" : "teams";
+  const modeInfo = document.createElement("p");
+  $("#control").append(modeInfo);
+  $("#mode").onchange = () => {
+    const single = $("#mode").value === "solo";
+    for (let id of ["average", "goal"])
+      $("#" + id).closest("label").hidden = single;
+    modeInfo.textContent = single
+      ? "ทุกสีแข่งรวมกันจนหมดเวลา • รางวัลอันดับ 1 • ถ้าแต้มเท่ากันระบบจับสลาก • ไม่บวกคะแนนทีม"
+      : "";
+  };
+  $("#mode").onchange();
   function choose() {
     $("#choice").textContent = "เกมถัดไป • " + games[chosen][0];
     document
@@ -241,6 +253,7 @@ function control(r) {
       return;
     if (
       action === "start" &&
+      $("#mode").value !== "solo" &&
       s.counts.includes(0) &&
       !confirm("มีทีมที่ยังไม่มีผู้เล่น เริ่มทดสอบเลยไหม?")
     )
@@ -248,6 +261,7 @@ function control(r) {
     send({
       action,
       game: chosen,
+      solo: $("#mode").value === "solo",
       seconds: +$("#duration").value,
       average: $("#average").checked,
       fever: $("#fever").checked,
@@ -284,7 +298,18 @@ function dashboard() {
     " " +
     Math.ceil(s.left / 1000) +
     " วิ";
-  $("#live").textContent = "พลัง " + s.score.map(fmt).join(" : ");
+  $("#live").textContent =
+    s.solo && s.phase !== "lobby"
+      ? "เดี่ยว • " +
+        (s.leaders[0]
+          ? s.leaders[0].name +
+            " #" +
+            s.leaders[0].ticket +
+            " • " +
+            s.leaders[0].points +
+            " แต้ม"
+          : "รอคะแนน")
+      : "พลัง " + s.score.map(fmt).join(" : ");
   $("[data-do=open]").textContent = s.open ? "ปิดรับสมาชิก" : "เปิดรับสมาชิก";
   const active = ["play", "paused", "count"].includes(s.phase);
   for (let b of document.querySelectorAll("[data-do]")) {
@@ -306,9 +331,10 @@ function dashboard() {
     s.total[1] +
     "<br>" +
     s.history
-      .map(
-        (r, i) =>
-          i + 1 + ". " + r[0] + " • " + r[3] + " : " + r[4] + " • " + r[5],
+      .map((r, i) =>
+        r[1] === ""
+          ? r[0] + " • " + r[5]
+          : i + 1 + ". " + r[0] + " • " + r[3] + " : " + r[4] + " • " + r[5],
       )
       .join("<br>");
 }
@@ -329,17 +355,20 @@ function join() {
   ).join(""));
   function enter(name) {
     me = { team, id, name };
-    localStorage["name" + team] = name;
+
     $("#stage").innerHTML = "<b>กำลังเข้าทีม…</b>";
     connect();
     navigator.wakeLock?.request("screen").catch(() => {});
   }
-  if (localStorage["name" + team]) return enter(localStorage["name" + team]);
+
   $("#stage").innerHTML =
-    `<form class="panel login">${svg(runner(team), "-130 -90 260 170")}<h2>เข้าทีม${names[team]}</h2><input maxlength="18" placeholder="ชื่อเล่น (ข้ามได้)" autocomplete="off"><button class="yellow">พร้อมเล่น</button></form>`;
+    `<form class="panel login">${svg(runner(team), "-130 -90 260 170")}<h2>เข้าทีม${names[team]}</h2><input maxlength="18" required placeholder="กรอกชื่อเพื่อรับรางวัล" autocomplete="off"><button class="yellow">พร้อมเล่น</button></form>`;
   $("form").onsubmit = (e) => {
     e.preventDefault();
-    enter($("input").value.trim() || "ผู้เล่น " + id.slice(0, 4));
+    const name = $("form input").value.trim();
+    if (!/^[a-zA-Z0-9ก-๙][a-zA-Z0-9 ก-๙._-]*$/.test(name))
+      return note("กรอกชื่อไทยหรืออังกฤษ ขึ้นต้นด้วยตัวอักษรหรือตัวเลข");
+    enter(name);
   };
 }
 function pads() {
@@ -390,10 +419,36 @@ function phone(changed) {
       '<div class="panel">รอเข้าทีม • ห้องเต็ม ปิดรับ หรือกำลังแข่งขัน</div>';
     return;
   }
+  if (s.solo && s.phase === "end") {
+    const prize = s.leaders[0];
+    area.innerHTML =
+      '<div class="panel">' +
+      svg(runner(team)) +
+      "<h2>" +
+      (prize && prize.ticket === s.ticket
+        ? "ชนะแล้ว! แสดงหน้านี้รับรางวัล"
+        : s.rank
+          ? "อันดับ " + s.rank
+          : "จบรอบ") +
+      "</h2><p>" +
+      s.myName +
+      " #" +
+      s.ticket +
+      " • " +
+      s.own +
+      " แต้ม</p><b>" +
+      (prize ? "ผู้ชนะ " + prize.name + " #" + prize.ticket : "ไม่มีผู้ได้คะแนน") +
+      "</b></div>";
+    return;
+  }
   $("#mine").textContent =
-    s.phase === "lobby"
+    s.myName +
+    " #" +
+    s.ticket +
+    " • " +
+    (s.phase === "lobby"
       ? "ทีม" + names[team] + " • " + s.counts[team] + " คน"
-      : "พลังของฉัน " + fmt(s.own);
+      : "แต้ม " + fmt(s.own));
   if (s.phase === "play" && s.allowed) {
     if (changed || !$(".tap"))
       area.innerHTML =
@@ -403,6 +458,13 @@ function phone(changed) {
     $("#info").textContent = Math.ceil(s.left / 1000) + " วิ • " + signal();
     $("#power").textContent =
       "แดง " + fmt(s.score[0]) + " : " + fmt(s.score[1]) + " น้ำเงิน";
+    if (s.solo)
+      $("#power").textContent =
+        "แข่งเดี่ยว • " +
+        (s.rank ? "อันดับ " + s.rank : "เริ่มกดได้เลย") +
+        " • " +
+        s.own +
+        " แต้ม";
     $(".tap").classList.toggle("stop", s.stop);
     $(".tap").classList.toggle("next", s.beat);
   } else {
@@ -421,12 +483,14 @@ function phone(changed) {
       (s.phase === "lobby"
         ? "เข้าทีมแล้ว • รอพิธีกรเริ่มเกม"
         : s.phase === "intro"
-          ? games[s.game][2]
+          ? (s.solo ? "แข่งเดี่ยว • " : "") + games[s.game][2]
           : "คะแนนรวม " + s.total.join(" : ")) +
       "</div>";
   }
 }
 function win() {
+  if (s.solo && s.phase === "end")
+    return s.leaders.length ? "ชนะเลิศ" : "ไม่มีผู้ได้คะแนน";
   let t =
     s.phase === "final"
       ? s.total[0] === s.total[1]
@@ -477,7 +541,7 @@ function arena(changed) {
       const t = final ? +(s.total[1] > s.total[0]) : s.winner % 2;
       const trophy =
         '<path d="M-30 -42H-62Q-67 4 -20 4M30 -42H62Q67 4 20 4M-41 -52H41Q42 7 8 16V40H28V52H-28V40H-8V16Q-42 7 -41 -52Z" fill="#ffda47"/><path d="M0 -40L6 -28L20 -26L10 -16L13 -3L0 -9L-13 -3L-10 -16L-20 -26L-6 -28Z" fill="white"/>';
-      area.innerHTML = `<div class="arena" style="--tone:#ffdf65"><span class="tag">${final ? "CHAMPIONS" : games[g][1].toUpperCase()}</span><div class="big">${win()}</div>${svg(group("translate(0 0)", final ? trophy : runner(t), "jump"), "-175 -90 350 175")}<div class="row">${names.map((n, i) => badge(i, n + " " + fmt((final ? s.total : s.score)[i]))).join("")}</div><b>${final ? "แข่งทั้งหมด " + s.history.length + " รอบ" : "จำนวนกด " + s.raw.join(" : ") + " • คะแนนรวม " + s.total.join(" : ")}</b><p id="mvp"></p>${Array.from({ length: 33 }, (_, i) => '<i class="spark" style="left:' + Math.random() * 100 + "%;background:" + ["#ff5944", "#367aff", "white", "#62ddab"][i % 4] + ";animation-delay:-" + Math.random() * 3 + 's"></i>').join("")}</div>`;
+      area.innerHTML = `<div class="arena" style="--tone:#ffdf65"><span class="tag">${final ? "CHAMPIONS" : games[g][1].toUpperCase()}</span><div class="big">${win()}</div>${svg(group("translate(0 0)", final ? trophy : runner(t), "jump"), "-175 -90 350 175")}<div class="row">${names.map((n, i) => badge(i, n + " " + fmt((final ? s.total : s.score)[i]))).join("")}</div><b>${final ? "แข่งทั้งหมด " + s.rounds + " รอบ" : "จำนวนกด " + s.raw.join(" : ") + " • คะแนนรวม " + s.total.join(" : ")}</b><p id="mvp"></p>${Array.from({ length: 33 }, (_, i) => '<i class="spark" style="left:' + Math.random() * 100 + "%;background:" + ["#ff5944", "#367aff", "white", "#62ddab"][i % 4] + ";animation-delay:-" + Math.random() * 3 + 's"></i>').join("")}</div>`;
       if (!final && s.mvp?.length)
         $("#mvp").textContent =
           "MVP • " + s.mvp.map((p) => p[0] + " (" + p[2] + ")").join("  ·  ");
@@ -494,7 +558,66 @@ function arena(changed) {
               (phase === "end" ? "เล่นอีกครั้ง" : "เริ่มทดลอง") +
               "</button>";
   }
+  if (s.solo && phase === "intro")
+    $(".arena h2").textContent =
+      "เดี่ยวชิงรางวัล • " + games[g][2] + " • แต้มเท่ากันจับสลาก";
+  if (s.solo && phase === "end") {
+    const first = s.leaders[0];
+    if (changed) {
+      $(".arena .row").innerHTML = s.leaders
+        .map((p, i) =>
+          badge(
+            p.team,
+            i + 1 + ". " + p.name + " #" + p.ticket + " • " + p.points,
+          ),
+        )
+        .join("");
+      $(".arena b").textContent = first
+        ? "ผู้รับรางวัล • " + first.name + " #" + first.ticket
+        : "ไม่มีผู้ได้รางวัล";
+      $("#mvp").textContent = first ? "แสดงหน้าผลบนมือถือเพื่อรับรางวัล" : "";
+      if (demo) $("#mvp").textContent = "ผลทดลอง • ไม่สะสมรางวัล";
+      if (first) $(".arena svg").innerHTML = runner(first.team);
+    }
+    return;
+  }
   if (!$(".clock")) return;
+  if (s.solo) {
+    $(".clock").textContent = Math.ceil(s.left / 1000) + "s";
+    if (changed) {
+      $("#field").outerHTML = '<div id="ranking"></div>';
+      $("#r").textContent = "เดี่ยว";
+      $("#b").textContent = "TOP 3";
+    }
+    $("#ranking").innerHTML = s.leaders.length
+      ? s.leaders
+          .map(
+            (p, i) =>
+              "<div>" +
+              svg(
+                piece(
+                  g,
+                  p.team,
+                  Math.min(0.92, 0.2 + p.points / (s.ms * 0.007)),
+                  p.points,
+                ),
+                "-110 -110 220 220",
+              ) +
+              badge(p.team, i + 1 + ". " + p.name + " #" + p.ticket) +
+              " <b>" +
+              p.points +
+              " แต้ม</b></div>",
+          )
+          .join("")
+      : "รอคะแนนแรก";
+    $("#signal").textContent = signal();
+    $(".overlay").style.display = phase === "play" ? "none" : "grid";
+    $(".overlay").textContent =
+      phase === "paused"
+        ? "พักเกม"
+        : Math.max(1, Math.min(3, Math.ceil((s.start - s.now) / 1000)));
+    return;
+  }
   const left = Math.ceil(s.left / 1000);
   $(".clock").textContent = left + "s";
   $("#r").textContent = fmt(s.score[0]);
@@ -614,6 +737,8 @@ function practice() {
     nav(soundBtn + '<a class="btn" href="/">เลือกเกม</a>') +
     '<div class="bar"><b>ทดลอง • คุณอยู่ทีมแดง</b><span>คู่แข่งเป็นบอต</span></div><br><div id="stage"></div><div id="demoTools" class="center" style="margin:22px 0"></div>';
   setup();
+  const solo = new URLSearchParams(location.search).has("solo");
+  if (solo) $(".demo .bar b").textContent = "แข่งเดี่ยว • คุณ vs บอต";
   const bots = [
     { id: "a", team: 0, name: "คุณ" },
     { id: "b", team: 1, name: "บอต" },
@@ -621,7 +746,7 @@ function practice() {
   function start(action) {
     pending = seq = 0;
     last = -1;
-    tick(s, Date.now(), bots, [{ action, game: chosen, seconds: 15 }]);
+    tick(s, Date.now(), bots, [{ action, game: chosen, seconds: 15, solo }]);
     render();
   }
   start("intro");

@@ -972,3 +972,29 @@ input,
     padding: 4px;
   }
 }
+#ranking {
+  display: grid;
+  gap: 0.25em;
+  width: 95%;
+  flex: 1;
+  align-content: center;
+  font-size: clamp(16px, 2.25vw, 5vh);
+}
+#ranking > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  background: #fffa;
+  border-radius: 30px;
+}
+#ranking svg {
+  width: min(10vh, 10vw);
+}
+.tools label[hidden] {
+  display: none;
+}
+.board .arena .row {
+  justify-content: center;
+  font-size: 0.84em;
+}
